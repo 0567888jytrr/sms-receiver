@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>نظام استقبال رسائل SMS اللحظي</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 20px; }
+    .layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; max-width: 1000px; margin: 0 auto; }
+    .panel { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    h2 { margin-top: 0; color: #1e293b; border-bottom: 2px solid #f1f5f9; padding-bottom: 10px; }
+    label { font-weight: bold; display: block; margin-top: 10px; }
+    input, textarea, button { width: 100%; padding: 10px; margin-top: 5px; border-radius: 6px; border: 1px solid #cbd5e1; box-sizing: border-box; }
+    button { background: #2563eb; color: white; font-weight: bold; border: none; cursor: pointer; margin-top: 15px; }
+    button:hover { background: #1d4ed8; }
+    .msg-list { max-height: 400px; overflow-y: auto; margin-top: 15px; }
+    .msg-item { padding: 12px; margin-bottom: 10px; border-radius: 8px; border-right: 4px solid #94a3b8; background: #f1f5f9; }
+    .inbound { border-right-color: #16a34a; background: #f0fdf4; }
+    .outbound { border-right-color: #2563eb; background: #eff6ff; }
+    .meta { display: flex; justify-content: space-between; font-size: 12px; color: #64748b; margin-bottom: 5px; }
+    .text { font-size: 14px; word-break: break-word; }
+  </style>
+</head>
+<body>
+
+  <div class="layout">
+    <div class="panel">
+      <h2>إرسال SMS</h2>
+      <label>رقم الهاتف (بالرمز الدولي):</label>
+      <input type="tel" id="sendPhone" placeholder="+201000000000">
+
+      <label>نص الرسالة:</label>
+      <textarea id="sendText" rows="4" placeholder="اكتب رسالتك..."></textarea>
+
+      <button onclick="submitSMS()">إرسال الرسالة</button>
+      <p id="sendStatus" style="font-weight: bold; margin-top: 10px;"></p>
+    </div>
+
+    <div class="panel">
+      <h2>صندوق الرسائل اللحظي (Live SMS Inbox)</h2>
+      <div id="msgContainer" class="msg-list">جاري تحميل الرسائل...</div>
+    </div>
+  </div>
+
+  <script>
+    async function submitSMS() {
+      const to = document.getElementById('sendPhone').value.trim();
+      const message = document.getElementById('sendText').value.trim();
+      const status = document.getElementById('sendStatus');
+
+      if(!to || !message) {
+        status.style.color = '#dc2626';
+        status.innerText = 'يرجى أدخل الرقم والرسالة كاملة.';
+        return;
+      }
+
+      status.style.color = '#2563eb';
+      status.innerText = 'جاري الإرسال...';
+
+      try {
+        const res = await fetch('/api/send-sms', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ to, message })
+        });
+        const data = await res.json();
+        if(data.success) {
+          status.style.color = '#16a34a';
+          status.innerText = 'تم الإرسال بنجاح!';
+          document.getElementById('sendText').value = '';
+          loadMessages();
+        } else {
+          status.style.color = '#dc2626';
+          status.innerText = 'خطأ: ' + (data.error || 'فشل الإرسال');
+        }
+      } catch(err) {
+        status.style.color = '#dc2626';
+        status.innerText = 'تعذر الاتصال بالخادم.';
+      }
+    }
+
+    async function loadMessages() {
+      try {
+        const res = await fetch('/api/messages');
+        const data = await res.json();
+        const container = document.getElementById('msgContainer');
+
+        if(!data.messages || data.messages.length === 0) {
+          container.innerHTML = '<p style="color: #64748b;">لا توجد رسائل مسجلة بعد.</p>';
+          return;
+        }
+
+        container.innerHTML = data.messages.map(m => `
+          <div class="msg-item ${m.direction}">
+            <div class="meta">
+              <span>${m.direction === 'inbound' ? 'وارد من: ' + m.phone : 'صادر إلى: ' + m.phone}</span>
+              <span>${new Date(m.timestamp).toLocaleTimeString('ar-EG')}</span>
+            </div>
+            <div class="text">${m.body}</div>
+          </div>
+        `).join('');
+      } catch(err) {
+        console.error('خطأ في استعلام الرسائل:', err);
+      }
+    }
+
+    setInterval(loadMessages, 3000);
+    loadMessages();
+  </script>
+
+</body>
+</html>
